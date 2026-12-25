@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const host = require('../lib/host');
 const view = require('../lib/view');
-const { WORK, HOSTS, tmpHome, write, dirs, fakeExec, hostDeps, cli, stubSsh } = require('./helpers');
+const { localArgv, WORK, HOSTS, tmpHome, write, dirs, fakeExec, hostDeps, cli, stubSsh } = require('./helpers');
 
 const NOW = Date.parse('2026-11-30T20:00:00.000Z');
 const day = (hhmm, rest = ':00.000Z') => `2026-11-30T${hhmm}${rest}`;
@@ -481,7 +481,7 @@ test('park --self --dry-run names the session and a place for the handoff, and d
   const r = await cli(['park', '--self', '--dry-run'], { here: 'laptop', hostDeps: d, ssh: stubSsh().ssh, env: { CLAUDE_CODE_SESSION_ID: '5e1f0001-full' } });
   assert.strictEqual(r.code, 0, r.error && r.error.message);
   assert.match(r.stdout, /Webapp Payments \(5e1f0001\) on laptop, default account, this session/);
-  assert.ok(r.stdout.includes(`handoff  ${home}/state/handoffs/2026-11-30-webapp-payments.md`));
+  assert.ok(r.stdout.includes(`handoff  ${path.join(home, 'state', 'handoffs', '2026-11-30-webapp-payments.md')}`));
   assert.ok(!fs.existsSync(path.join(home, 'state/marks')));
   assert.strictEqual(spawned.length + calls.filter((c) => c.args[0] === 'stop').length, 0);
 });
@@ -584,7 +584,8 @@ test('open on a parked sleeping session ends its mark, then attaches by id', asy
   const spawns = [];
   const r = await cli(['open', 'sleepy'], { here: 'laptop', hostDeps: d, ssh: stubSsh().ssh, tty: true, spawn: (bin, args) => { spawns.push([bin, args]); return 0; } });
   assert.strictEqual(r.code, 0, r.error && r.error.message);
-  assert.deepStrictEqual(spawns, [['env', ['-u', 'CLAUDE_CONFIG_DIR', 'claude', 'attach', '5ee90001']]]);
+  const [argv0, ...args] = localArgv(null, 'claude', 'attach', '5ee90001');
+  assert.deepStrictEqual(spawns, [[argv0, args]]);
   assert.strictEqual(readMark(home, '5ee90001').wokenAt, new Date(NOW).toISOString());
 });
 
@@ -596,7 +597,7 @@ test('new --from: a fresh session in the parked one\'s folder and account, its p
   const r = await cli(['new', '--from', 'sleepy', '--name', 'sleepy-2'], { here: 'laptop', hostDeps: d, ssh: stubSsh().ssh, cwd: '/tmp' });
   assert.strictEqual(r.code, 0, r.error && r.error.message);
   const bg = calls.find((c) => c.args[0] === '--bg');
-  assert.strictEqual(bg.cwd, `${home}/code/webapp`);
+  assert.strictEqual(bg.cwd, path.join(home, 'code', 'webapp'));
   assert.strictEqual(bg.configDirSet, false);
   assert.deepStrictEqual(bg.args.slice(0, 4), ['--bg', '--name', 'sleepy-2', '--']);
   assert.strictEqual(bg.args[bg.args.length - 1], 'Read the handoff at /notes/2026-11-30-handoff-sleepy.md, written by the earlier session sleepy (5ee90001) when it was parked, and carry on from where it left off.');

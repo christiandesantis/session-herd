@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
         node: [20, 22, 24]
     steps:
       - uses: actions/checkout@v7
@@ -25,6 +25,70 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm test
       - name: The packed command installs and runs
+        if: runner.os != 'Windows'
         run: |
           npm install --global --prefix "$RUNNER_TEMP/prefix" "$(npm pack --silent)"
           "$RUNNER_TEMP/prefix/bin/agents" version --json
+      - name: The packed command installs and runs
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          npm install --global --prefix "$env:RUNNER_TEMP\prefix" "$(npm pack --silent)"
+          & "$env:RUNNER_TEMP\prefix\agents.cmd" version --json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+  install-script:
+    name: install.ps1 in ${{ matrix.shell }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }} -NoProfile -Command ". '{0}'"
+    env:
+      SESSION_HERD_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+      SESSION_HERD_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: Get-Content -Raw install.ps1 | Invoke-Expression
+      - run: |
+          agents version --json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+  # The real Claude Code with a stand-in for its API: no account and no credential.
+  claude-on-windows:
+    name: Claude Code from ${{ matrix.from }} on Windows, ${{ matrix.part }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        from: [npm, its installer]
+        part: [signed-out, sessions, messages, accounts, boot, terminal]
+    env:
+      CLAUDE_VERSION: 2.1.358
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - if: matrix.from == 'npm'
+        run: npm install --global "@anthropic-ai/claude-code@$env:CLAUDE_VERSION"
+      - if: matrix.from == 'its installer'
+        run: |
+          & ([scriptblock]::Create((Invoke-RestMethod https://claude.ai/install.ps1))) $env:CLAUDE_VERSION
+          "$env:USERPROFILE\.local\bin" >> $env:GITHUB_PATH
+      - if: matrix.part == 'terminal'
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP\pty" node-pty@1.1.0
+          "PTY_DIR=$env:RUNNER_TEMP\pty" >> $env:GITHUB_ENV
+      - run: node ci/real-claude.js ${{ matrix.part }}

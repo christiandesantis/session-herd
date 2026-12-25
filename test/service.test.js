@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const service = require('../lib/service');
-const { tmpHome, write, hostDeps, cli } = require('./helpers');
+const { WINDOWS, tmpHome, write, hostDeps, cli } = require('./helpers');
 
 /** A machine whose systemctl and loginctl are recorded; `answers` gives a call's result by its verb. */
 function machine(t, { platform = 'linux', env = {}, answers = {} } = {}) {
@@ -16,10 +16,10 @@ function machine(t, { platform = 'linux', env = {}, answers = {} } = {}) {
     return { code: 0, stdout: '', stderr: '', ...(answers[bin === 'loginctl' ? 'loginctl' : args[1]] || {}) };
   };
   const deps = { hostDeps: hostDeps(home, { exec, platform, env }) };
-  return { home, dir: path.join(home, '.config/systemd/user'), calls, deps };
+  return { home, dir: path.join(home, '.config', 'systemd', 'user'), calls, deps };
 }
 
-test('install writes the units, enables them, and says when they only start at login', async (t) => {
+test('install writes the units, enables them, and says when they only start at login', { skip: WINDOWS && 'systemd is Linux only' }, async (t) => {
   const { dir, calls, deps } = machine(t, { answers: { loginctl: { stdout: 'no\n' } } });
   const r = await cli(['service', 'install'], deps);
   assert.strictEqual(r.code, 0, r.error && r.error.message);
@@ -51,13 +51,15 @@ test('refused where there is no systemd: another system, or no user manager', as
   let r = await cli(['service', 'install'], machine(t, { platform: 'darwin' }).deps);
   assert.deepStrictEqual([r.code, r.error.code], [4, 'refused']);
   assert.match(r.error.message, /Linux only.*agents boot/);
+  r = await cli(['service', 'install', '--dry-run'], machine(t, { platform: 'win32' }).deps);
+  assert.deepStrictEqual([r.code, r.error.code], [4, 'refused'], 'units are no plan for Windows');
   const none = machine(t, { answers: { 'show-environment': { code: 1, stderr: 'Failed to connect to bus: No medium found\n' } } });
   r = await cli(['service', 'install'], none.deps);
   assert.match(r.error.message, /no systemd user manager answers here: Failed to connect to bus/);
   assert.ok(!fs.existsSync(none.dir));
 });
 
-test('status and uninstall', async (t) => {
+test('status and uninstall', { skip: WINDOWS && 'systemd is Linux only' }, async (t) => {
   const { home, dir, calls, deps } = machine(t, { answers: { 'is-enabled': { stdout: 'enabled\n' }, loginctl: { stdout: 'yes\n' } } });
   assert.match((await cli(['service'], deps)).stdout, /session-herd-boot\.service\s+not installed\n.*not installed\nlast snapshot none yet\n$/);
   assert.match((await cli(['service', 'uninstall'], deps)).stdout, /^nothing installed/);

@@ -152,12 +152,17 @@ function interactive(deps) {
   return deps.tty !== undefined ? deps.tty : Boolean(process.stdin.isTTY && process.stdout.isTTY);
 }
 
-/** The program and arguments that run `claude` on an account of a host, for a terminal; `dir` is the folder on another host. */
+/**
+ * The program and arguments that run `claude` on an account of a host, for a terminal; `dir` is
+ * the folder on another host. `env` sets the account's folder; Windows has none, so there
+ * lib/run.js does it.
+ */
 function claudeArgv(where, root, bin, args, deps, dir = null) {
+  if (where === deps.here && deps.platform === 'win32') return [process.execPath, path.join(__dirname, 'lib', 'run.js'), root.plain ? '-' : root.dir, bin, ...args];
   const env = root.plain ? ['env', '-u', 'CLAUDE_CONFIG_DIR'] : ['env', `CLAUDE_CONFIG_DIR=${root.dir}`];
   const words = [...env, bin, ...args];
   if (where === deps.here) return words;
-  return ['ssh', '-t', fleet.sshAlias(deps.hosts, where), `cd ${dir ? host.shq(dir) : '~'} && ${words.map(host.shq).join(' ')}`];
+  return [fleet.sshProgram(deps.platform), '-t', fleet.sshAlias(deps.hosts, where), `cd ${dir ? host.shq(dir) : '~'} && ${words.map(host.shq).join(' ')}`];
 }
 
 // --- commands ------------------------------------------------------------------------------
@@ -231,7 +236,7 @@ function placeRequest(opts, deps) {
     req.path = String(opts.path);
     // The caller's shell turned ~ into this machine's home; on another host it means that host's.
     const home = (deps.hostDeps && deps.hostDeps.home) || os.homedir();
-    if (target !== deps.here && (req.path === home || req.path.startsWith(`${home}/`))) req.path = `~${req.path.slice(home.length)}`;
+    if (target !== deps.here && (req.path === home || req.path.startsWith(`${home}${path.sep}`))) req.path = `~${req.path.slice(home.length).split(path.sep).join('/')}`;
   }
   if (target === deps.here) req.cwd = deps.cwd;
   return { target, req };
@@ -295,8 +300,10 @@ async function cmdTrust(parsed, deps) {
   const where = `${plan.dir} on the ${plan.account} account`;
   const argv = plan.trusted ? null : claudeArgv(target, plan.root, plan.claudeBin, [], deps, plan.dir);
   if (plan.trusted || opts.print || opts.json) {
-    const human = plan.trusted ? `${where} is already trusted` : `cd ${host.shq(plan.dir)} && ${argv.map(host.shq).join(' ')}`;
-    emit(opts, target === deps.here || plan.trusted ? human : argv.map(host.shq).join(' '), json.answer({ host: target, dir: plan.dir, account: plan.account, trusted: plan.trusted, argv }));
+    const line = plan.trusted ? `${where} is already trusted` : host.commandLine(argv, deps.platform);
+    // Windows PowerShell has no &&.
+    const cd = deps.platform === 'win32' ? `Set-Location -LiteralPath ${host.quote(plan.dir, deps.platform)};` : `cd ${host.shq(plan.dir)} &&`;
+    emit(opts, target === deps.here && !plan.trusted ? `${cd} ${line}` : line, json.answer({ host: target, dir: plan.dir, account: plan.account, trusted: plan.trusted, argv }));
     return 0;
   }
   if (!interactive(deps)) throw new AgentsError('trust needs a person at a terminal; --print gives the command to run in one', 'refused');
@@ -345,7 +352,7 @@ async function cmdOpen(parsed, deps) {
   const query = parsed.positional[0];
   const print = Boolean(opts.print || opts.json);
   if (!query && print) throw new UsageError('agents open <name|id> --print');
-  if (!print && !interactive(deps)) throw new AgentsError(`open needs a terminal; ${query ? `agents open ${host.shq(query)} --print gives the command to run in one` : 'see agents ls'}`, 'refused');
+  if (!print && !interactive(deps)) throw new AgentsError(`open needs a terminal; ${query ? `agents open ${host.quote(query, deps.platform)} --print gives the command to run in one` : 'see agents ls'}`, 'refused');
   const t = query ? await findTarget(query, opts, deps) : await pickSession(parsed, deps);
   if (!t) {
     out('nothing opened\n');
@@ -355,7 +362,7 @@ async function cmdOpen(parsed, deps) {
   if (s.kind !== 'background') throw new AgentsError(`refused: ${s.name || s.sessionId} on ${t.host} is already open in a terminal; only background sessions can be attached to`, 'refused');
   const argv = claudeArgv(t.host, t.root, t.claudeBin, ['attach', s.id], deps);
   if (print) {
-    emit(opts, argv.map(host.shq).join(' '), json.answer({ host: t.host, session: json.sessionOf(t.host, s), argv }));
+    emit(opts, host.commandLine(argv, deps.platform), json.answer({ host: t.host, session: json.sessionOf(t.host, s), argv }));
     return 0;
   }
   // Opening a parked or done session wakes it, so its mark stops counting.
@@ -571,6 +578,8 @@ const COMMANDS = {
 
 /** Run a program on this terminal and wait for it. */
 function defaultSpawn(bin, args, opts = {}) {
+  // On Windows Ctrl+C reaches every program on the terminal; this one has to outlive the one it runs.
+  if (process.platform === 'win32') process.on('SIGINT', () => {});
   const r = cp.spawnSync(bin, args, { stdio: 'inherit', cwd: opts.cwd });
   if (r.error) throw new AgentsError(`could not run ${bin}: ${r.error.message}`);
   return r.status === null ? 1 : r.status;
@@ -601,9 +610,9 @@ async function dispatch(argv, deps) {
     return 0;
   }
   if (argv[0] === 'version' || flags.includes('--version') || flags.includes('-v')) return cmdVersion({ opts: { json: flags.includes('--json') } });
-  const { config } = host.context(deps.hostDeps);
+  const { config, platform } = host.context(deps.hostDeps);
   const parsed = parse(argv, { hostFlags: config.hosts.map((h) => h.flag).filter(Boolean) });
-  const d = { spawn: defaultSpawn, cwd: process.cwd(), ...deps, hosts: config.hosts, here: deps.here || fleet.thisHost(config.hosts) };
+  const d = { spawn: defaultSpawn, cwd: process.cwd(), ...deps, platform, hosts: config.hosts, here: deps.here || fleet.thisHost(config.hosts) };
   if (!parsed.cmd) return cmdView(parsed, d);
   if (!Object.hasOwn(COMMANDS, parsed.cmd)) throw new UsageError(`unknown command "${parsed.cmd}"; run agents help`);
   return COMMANDS[parsed.cmd](parsed, d);

@@ -1,7 +1,8 @@
 # Design
 
 What the command is built on, and which parts of that are Claude Code's documented interface. The
-behaviour below was measured on Linux with Claude Code 2.1.332 to 2.1.358.
+behaviour below was measured on Linux with Claude Code 2.1.332 to 2.1.358, and on Windows with
+2.1.358.
 
 ## Shape
 
@@ -11,6 +12,7 @@ behaviour below was measured on Linux with Claude Code 2.1.332 to 2.1.358.
   one base64 argument. The other host needs Node and Claude Code, not this package, and reads its
   own config file.
 - `lib/json.js` picks every key of the JSON output by name. `lib/view.js` is the text output.
+- `lib/run.js` starts `claude` on an account in the terminal it is given, on Windows only.
 - `lib/watch.js` compares one list with the next. `lib/send.js` builds messages.
   `lib/service.js` writes the systemd units.
 
@@ -24,6 +26,7 @@ behaviour below was measured on Linux with Claude Code 2.1.332 to 2.1.358.
 | `CLAUDE_CONFIG_DIR` | extra accounts, each with its own sessions | yes |
 | `CLAUDE_CODE_SESSION_ID` | `park --self` and `done --self` | yes |
 | the inbox socket and its `CLAUDE_CODE_MESSAGING_SOCKET` | `send` | the socket is, the line written to it is not |
+| `sessions/<pid>.<hash>.key` | `send` on Windows | that there is a key is, the file is not |
 | `sessions/<pid>.json` | the socket path, Remote Control link and job of a running session | no |
 | `jobs/<id>/state.json` | detail, needs, suggested reply | the file is, its keys are not a stable interface |
 | `daemon.log` | why a session went to sleep | the file is, its lines are not |
@@ -85,5 +88,27 @@ no reply address, and the message says so.
 There is no way to make a message count as the person's own words, on purpose: any program on the
 machine could use it to pose as them.
 
+On Windows the socket is a named pipe, which any user of the machine can connect to. Claude Code
+therefore drops a connection whose first line is not `{"type":"auth","token":"..."}` with a key only
+its own user can read. There are two such keys. The one for other sessions is in
+`sessions/<pid>.<sha256 of the pipe name in lower case>.key`, as `peerToken`, and is the one used
+here: a session that bypasses permission prompts still holds the message for a person. The other is
+the session's own `CLAUDE_CODE_MESSAGING_TOKEN`; a message sent with it counts as coming from the
+session itself and is not held, so `agents` never uses it.
+
 `test/send-format.test.js` looks for the parser in the installed Claude Code and fails when it is
 gone.
+
+## Windows
+
+- A process is a live session when its pid is and `tasklist` gives its program as `claude.exe`.
+- Node refuses to run a `.cmd`, and running one through `cmd.exe` would need every prompt escaped
+  for it, which cannot always be done. The shim npm, pnpm and yarn write names one `.exe`; that is
+  read from it and run directly.
+- `tasklist`, `ssh` and `claude` are run by their full paths, because Windows looks for a bare name
+  in the current folder first.
+- Claude Code writes trusted folders with `/`, and the case of a path means nothing.
+- Replacing a file fails while another program has it open, so that is tried again for up to two
+  seconds.
+- `ci/real-claude.js` runs the real Claude Code in CI, with `ci/stand-in-api.js` as the Anthropic
+  API and a made-up token, so there is no account and no credential.

@@ -5,7 +5,9 @@ const assert = require('node:assert');
 const path = require('node:path');
 const { parse } = require('../lib/args');
 const { HELP } = require('../agents.js');
-const { WORK, HOSTS, tmpHome, write, dirs, trust, fakeExec, hostDeps, cli, stubSsh } = require('./helpers');
+const { sshProgram } = require('../lib/fleet');
+const { commandLine, quote, configPath } = require('../lib/host');
+const { WINDOWS, WORK, HOSTS, localArgv, tmpHome, write, dirs, trust, fakeExec, hostDeps, cli, stubSsh } = require('./helpers');
 
 const REMOTE_CLAUDE = '/home/sam/.local/bin/claude';
 
@@ -48,7 +50,7 @@ test('args: flags anywhere, host letters from the config, and a prompt after --'
 
 test('help and version answer even with a broken config, and an unknown command is a usage error', async (t) => {
   const home = tmpHome(t);
-  write(path.join(home, '.config/session-herd/config.json'), '{ broken');
+  write(configPath(home, {}), '{ broken');
   const deps = { hostDeps: hostDeps(home) };
   for (const argv of [['help'], ['--help'], ['ls', '-h']]) assert.strictEqual((await cli(argv, deps)).stdout, `${HELP}\n`);
   assert.match((await cli(['version'], deps)).stdout, /^\d+\.\d+\.\d+\n$/);
@@ -198,7 +200,7 @@ test('new here starts in the caller\'s folder', async (t) => {
   const r = await cli(['new', 'hello'], { here: 'laptop', hostDeps: local.hostDeps, cwd: path.join(local.home, 'code/webapp') });
   assert.strictEqual(r.code, 0, r.error && r.error.message);
   assert.strictEqual(local.calls.find((c) => c.args[0] === '--bg').cwd, path.join(local.home, 'code/webapp'));
-  assert.match(r.stdout, /^started {2}fresh {2}\(id abcd1234\) on laptop, default account\nfolder .*\/code\/webapp\nopen {5}agents open abcd1234\n$/);
+  assert.match(r.stdout, /^started {2}fresh {2}\(id abcd1234\) on laptop, default account\nfolder .*[\\/]code[\\/]webapp\nopen {5}agents open abcd1234\n$/);
 });
 
 test('trust opens Claude Code in the folder for the person to answer, and writes nothing itself', async (t) => {
@@ -212,7 +214,7 @@ test('trust opens Claude Code in the folder for the person to answer, and writes
   // the person says no: still untrusted, and the command never says otherwise
   let r = await cli(['trust'], { ...deps, tty: true, spawn });
   assert.deepStrictEqual([r.code, r.error.code], [4, 'untrusted']);
-  assert.deepStrictEqual(spawned, [{ argv: ['env', '-u', 'CLAUDE_CONFIG_DIR', 'claude'], cwd: dir }]);
+  assert.deepStrictEqual(spawned, [{ argv: localArgv(null, 'claude'), cwd: dir }]);
   assert.strictEqual(require('node:fs').readFileSync(file, 'utf8'), '{"projects":{}}');
   // the person says yes, which Claude Code records
   r = await cli(['trust'], { ...deps, tty: true, spawn: () => { trust(file, [dir]); return 0; } });
@@ -229,7 +231,8 @@ test('trust without a terminal refuses, and --print gives the command', async (t
   const deps = { here: 'laptop', hostDeps: local.hostDeps, cwd: local.home, tty: false };
   assert.strictEqual((await cli(['trust', '--project', 'webapp'], deps)).code, 4);
   const r = await cli(['trust', '--project', 'webapp', '--print'], deps);
-  assert.strictEqual(r.stdout, `cd ${local.home}/code/webapp && env -u CLAUDE_CONFIG_DIR claude\n`);
+  const dir = quote(path.join(local.home, 'code', 'webapp'), process.platform);
+  assert.strictEqual(r.stdout, WINDOWS ? `Set-Location -LiteralPath ${dir}; ${commandLine(localArgv(null, 'claude'), 'win32')}\n` : `cd ${dir} && env -u CLAUDE_CONFIG_DIR claude\n`);
   assert.strictEqual((await cli(['trust'], deps)).code, 4, 'the home folder is never kept as trusted');
 });
 
@@ -241,9 +244,9 @@ test('open attaches by id: here as it is, on another host over ssh -t, each on i
   const { spawn, spawned } = spawner();
   for (const name of ['here-one', 'dev-one', 'central']) assert.strictEqual((await cli(['open', name], { here: 'laptop', ssh, hostDeps: local.hostDeps, tty: true, spawn })).code, 0);
   assert.deepStrictEqual(spawned.map((s) => s.argv), [
-    ['env', '-u', 'CLAUDE_CONFIG_DIR', 'claude', 'attach', 'aaa00001'],
-    ['ssh', '-t', 'devbox', `cd ~ && env CLAUDE_CONFIG_DIR=/home/sam/.claude-work ${REMOTE_CLAUDE} attach dev00001`],
-    ['ssh', '-t', 'hub', `cd ~ && env -u CLAUDE_CONFIG_DIR ${REMOTE_CLAUDE} attach bbb00001`],
+    localArgv(null, 'claude', 'attach', 'aaa00001'),
+    [sshProgram(), '-t', 'devbox', `cd ~ && env CLAUDE_CONFIG_DIR=/home/sam/.claude-work ${REMOTE_CLAUDE} attach dev00001`],
+    [sshProgram(), '-t', 'hub', `cd ~ && env -u CLAUDE_CONFIG_DIR ${REMOTE_CLAUDE} attach bbb00001`],
   ]);
 });
 
@@ -253,7 +256,7 @@ test('open without a terminal refuses and names --print, which prints the comman
   const r = await cli(['open', 'here-one'], deps);
   assert.strictEqual(r.code, 4);
   assert.match(r.error.message, /agents open here-one --print/);
-  assert.strictEqual((await cli(['open', 'here-one', '--print'], deps)).stdout, 'env -u CLAUDE_CONFIG_DIR claude attach aaa00001\n');
+  assert.strictEqual((await cli(['open', 'here-one', '--print'], deps)).stdout, `${commandLine(localArgv(null, 'claude', 'attach', 'aaa00001'), process.platform)}\n`);
   assert.strictEqual((await cli(['open'], deps)).code, 4);
   assert.strictEqual((await cli(['open', '--print'], deps)).code, 2);
 });
@@ -277,7 +280,7 @@ test('open with no name: a numbered list of background sessions, then the one pi
   assert.match(r.stdout, /\n1\s+laptop\s+default\s+here-one\s+aaa00001[^]*\n2\s+devbox\s+work\s+dev-one\s+dev00001/);
   assert.match(r.stdout, /hub: unreachable/);
   assert.deepStrictEqual(asked, ['open which (1-2, Enter for none): ']);
-  assert.deepStrictEqual(spawned.map((s) => s.argv.slice(0, 3)), [['ssh', '-t', 'devbox']]);
+  assert.deepStrictEqual(spawned.map((s) => s.argv.slice(0, 3)), [[sshProgram(), '-t', 'devbox']]);
   r = await cli(['open'], deps(''));
   assert.match(r.stdout, /nothing opened/);
   assert.strictEqual((await cli(['open'], deps('9'))).code, 2);
@@ -291,10 +294,10 @@ test('agents alone opens agent view: in this folder, on its account, with Remote
   const deps = (config) => ({ here: 'laptop', hostDeps: hostDeps(home, { exec: fakeExec({ home }).exec, config }), tty: true });
   const { spawn, spawned } = spawner();
   await cli([], { ...deps({}), cwd: path.join(home, 'code'), spawn });
-  assert.deepStrictEqual(spawned.pop(), { argv: ['env', '-u', 'CLAUDE_CONFIG_DIR', 'claude', 'agents'], cwd: path.join(home, 'code') });
+  assert.deepStrictEqual(spawned.pop(), { argv: localArgv(null, 'claude', 'agents'), cwd: path.join(home, 'code') });
   // the work account does not trust ~/code, so it opens in the folder the config gives it
   await cli(['--account', 'work'], { ...deps({ accounts: [WORK], remoteControl: true }), cwd: path.join(home, 'code'), spawn });
-  assert.deepStrictEqual(spawned.pop(), { argv: ['env', `CLAUDE_CONFIG_DIR=${home}/.claude-work`, 'claude', 'agents', '--settings', '{"remoteControlAtStartup":true}'], cwd: path.join(home, 'client') });
+  assert.deepStrictEqual(spawned.pop(), { argv: localArgv(path.join(home, '.claude-work'), 'claude', 'agents', '--settings', '{"remoteControlAtStartup":true}'), cwd: path.join(home, 'client') });
   assert.strictEqual((await cli(['--account', 'nope'], { ...deps({}), cwd: home, spawn })).code, 4);
   assert.strictEqual((await cli([], { ...deps({}), tty: false, cwd: home, spawn })).code, 4);
   assert.strictEqual(spawned.length, 0);

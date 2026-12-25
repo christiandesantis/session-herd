@@ -8,7 +8,7 @@
   "bin": { "agents": "agents.js" },
   "files": ["agents.js", "lib", "skills", "DESIGN.md", "CHANGELOG.md"],
   "engines": { "node": ">=20" },
-  "os": ["linux", "darwin"],
+  "os": ["linux", "darwin", "win32"],
   "keywords": ["claude-code", "background-sessions", "agents", "cli"],
   "scripts": { "test": "node --test" }
 }

@@ -7,7 +7,7 @@ const net = require('node:net');
 const path = require('node:path');
 const host = require('../lib/host');
 const send = require('../lib/send');
-const { WORK, HOSTS, tmpHome, write, dirs, fakeExec, hostDeps, cli } = require('./helpers');
+const { WINDOWS, WORK, HOSTS, socketPath, writeKey, tmpHome, write, dirs, fakeExec, hostDeps, cli } = require('./helpers');
 
 // The parser the receiving session runs on a message, as Claude Code 2.1.341 ships it.
 const RECEIVER_RE = /^<cross-session-message(?: from="([A-Za-z0-9%:_/.\\-]+)")?(?: from-session="([A-Za-z0-9_-]{1,80})")?(?: hop-chain="([0-9a-f]{24}(?:,[0-9a-f]{24}){0,31})")?(?: from-name="([^"<>\n\r]+)")?(?: from-mode="(bypass|prompting)")?(?: from-plugin="([^"<>\n\r]+)")?>\n([\s\S]*)\n<\/cross-session-message>$/;
@@ -20,13 +20,17 @@ const parsed = (content) => {
 const session = (over = {}) => ({ kind: 'session', host: 'devbox', account: 'default', name: 'webapp', ref: 'webapp', socket: '/run/user/1000/cc-socks/42.sock', mode: 'auto', ...over });
 const terminal = { kind: 'terminal', host: 'devbox', user: 'sam' };
 
-/** A listening Unix socket that keeps every line written to it. */
+/** A listening socket that keeps every line written to it, on Windows after the key each connection has to start with. */
 async function listener(t, file) {
   const lines = [];
   const server = net.createServer((c) => {
     let buf = '';
     c.on('data', (d) => { buf += d; });
-    c.on('end', () => lines.push(...buf.split('\n').filter(Boolean)));
+    c.on('end', () => {
+      const got = buf.split('\n').filter(Boolean);
+      if (WINDOWS) assert.deepStrictEqual(JSON.parse(got.shift()), { type: 'auth', token: 'the key' });
+      lines.push(...got);
+    });
   });
   await new Promise((r) => server.listen(file, r));
   t.after(() => server.close());
@@ -42,7 +46,8 @@ function fleetHost(t, { protocol = 1, socket = true, mode = 'auto' } = {}) {
   dirs(home, ['.claude', '.claude-work']);
   const work = path.join(home, '.claude-work');
   const base = path.join(home, '.claude');
-  const sock = path.join(home, 'w.sock');
+  const sock = socketPath(home);
+  writeKey(work, 21, sock, 'the key');
   const reg = { pid: 21, kind: 'bg', jobId: 'wrk00001', sessionId: 'wrk00001-full', name: 'api-review', cwd: `${home}/x`, peerProtocol: protocol };
   if (socket) reg.messagingSocketPath = sock;
   write(path.join(work, 'sessions/21.json'), reg);

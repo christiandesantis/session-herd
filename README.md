@@ -20,7 +20,8 @@ with your own login, and contains none of it.
 
 ## Install
 
-You need Node 20 or later, and Claude Code 2.1.299 or later, signed in. Linux and macOS.
+You need Node 20 or later, and Claude Code 2.1.299 or later, signed in. Linux, macOS, or Windows 10
+1809 or later (see [Windows](#windows) for what has been tried there).
 
 ```bash
 npm install -g github:christiandesantis/session-herd
@@ -32,7 +33,13 @@ or, which also works when npm's global folder belongs to root (it then installs 
 curl -fsSL https://raw.githubusercontent.com/christiandesantis/session-herd/main/install.sh | sh
 ```
 
-Run either again to update. `npm uninstall -g session-herd` removes it; if you installed the
+On Windows, in PowerShell (this one does not need git):
+
+```powershell
+irm https://raw.githubusercontent.com/christiandesantis/session-herd/main/install.ps1 | iex
+```
+
+Run any of them again to update. `npm uninstall -g session-herd` removes it; if you installed the
 systemd units, run `agents service uninstall` first.
 
 To let Claude Code use the command itself, copy the skill:
@@ -42,7 +49,13 @@ mkdir -p ~/.claude/skills
 cp -r "$(npm root -g)/session-herd/skills/background-sessions" ~/.claude/skills/
 ```
 
-After the install script chose `~/.local`, the first part is `~/.local/lib/node_modules`.
+After the install script chose `~/.local`, the first part is `~/.local/lib/node_modules`. In
+PowerShell:
+
+```powershell
+New-Item -ItemType Directory -Force "$HOME\.claude\skills" | Out-Null
+Copy-Item -Recurse -Force "$(npm root -g)\session-herd\skills\background-sessions" "$HOME\.claude\skills"
+```
 
 ## Quick start
 
@@ -120,13 +133,15 @@ service that restarts, at the next boot, the ones the reboot stopped. Sessions y
 or marked done stay as they are. Without `loginctl enable-linger` your user services start when you
 log in rather than at boot; the command tells you. Run it again after moving Node or this package.
 
-On macOS, have your own scheduler run `agents boot` at login and `agents snapshot` every 5 minutes.
+On macOS and Windows `agents service install` is refused. Have your own scheduler run `agents boot`
+at login and `agents snapshot` every 5 minutes.
 
 ## Configuration
 
 Optional, and everything in it is off by default. The file is
-`~/.config/session-herd/config.json` (or under `XDG_CONFIG_HOME`, or wherever `AGENTS_CONFIG`
-points).
+`~/.config/session-herd/config.json`, on Windows `%APPDATA%\session-herd\config.json` (or under
+`XDG_CONFIG_HOME`, or wherever `AGENTS_CONFIG` points). Write Windows paths with `/`, or with each
+`\` doubled.
 
 ```json
 {
@@ -150,12 +165,14 @@ points).
 | `hosts` | none | Other machines, over ssh. `ssh` is the destination (default: the name), `flag` a letter so `-d` means `--host devbox`, `hostnames` what the machine calls itself when that is not its name |
 | `autoDoneAfterDays` | off | `agents snapshot` marks sessions done that have slept this many days, never a parked one |
 
-Another host needs Node, a signed-in Claude Code, and ssh that logs in without a password prompt.
-It does not need this package, and it reads its own config file for its accounts. Commands ask
-every host at once; one that does not answer is listed as unreachable and fails nothing.
+Another host needs Linux or macOS, Node, a signed-in Claude Code, and ssh that logs in without a
+password prompt. It does not need this package, and it reads its own config file for its accounts.
+Commands ask every host at once; one that does not answer is listed as unreachable and fails
+nothing. A Windows machine can ask other hosts, but cannot be one of them.
 
-Environment: `AGENTS_CONFIG`, `AGENTS_STATE_DIR` (default `~/.local/state/session-herd`),
-`AGENTS_CLAUDE_BIN` (the `claude` to run), `AGENTS_HOST` (this machine's name).
+Environment: `AGENTS_CONFIG`, `AGENTS_STATE_DIR` (default `~/.local/state/session-herd`, on Windows
+`%LOCALAPPDATA%\session-herd`), `AGENTS_CLAUDE_BIN` (the `claude` to run), `AGENTS_HOST` (this
+machine's name).
 
 ## JSON output
 
@@ -249,15 +266,42 @@ A background session is attached to by running a program in a terminal you provi
 pseudo-terminal behind xterm.js. `agents open NAME --json` gives it as `argv`, on this host or over
 ssh; run it with those arguments as they are. Attaching wakes a sleeping session. Closing the
 terminal, or Ctrl+Z in it, leaves the session running. `agents trust --json` gives `argv` in the
-same way; run it in `dir`.
+same way; run it in `dir`. On Windows it starts with Node and a small script of this
+package, which sets the account and runs `claude.exe`; it is all full paths, so no shell is needed.
+
+## Windows
+
+Every command works as described above, but for these:
+
+- `agents service install` is refused, with the code `refused`.
+- A Windows machine cannot be one of the `hosts`.
+- From another program, run `node` with the path of `agents.js`, which is in `session-herd` in the
+  folder `npm root -g` prints, and not `agents.cmd`: that one goes through `cmd.exe`, which reads
+  `%`, `&` and quotes in a prompt as its own. Typed at a prompt, `cmd` and Windows PowerShell 5.1
+  can lose double quotes inside an argument.
+- When PowerShell says that running scripts is disabled, type `agents.cmd`, or allow them with
+  `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+- `--print` gives a line for PowerShell. Paths can be written with `\` or `/`, in any case.
+- Claude Code is found on `PATH`, or where its installer, npm or WinGet puts it. A `claude.cmd` that
+  is not npm's, pnpm's or yarn's is refused, because running it through `cmd.exe` would let a prompt
+  be read as commands: set `AGENTS_CLAUDE_BIN` to `claude.exe`.
+
+There was no Windows computer to develop this on. What has been tried:
+
+| | |
+|---|---|
+| In CI, on Windows Server 2025, with the real Claude Code 2.1.358 from npm and from its installer, and a stand-in for its API | not signed in, `ls`, `new`, `summary`, `search`, `read`, `peek`, `send` from a terminal and from inside a session, `stop`, `park`, `done`, `done --self`, `wake`, `snapshot`, `boot` after every process was killed, a second account from the config file, and the `argv` of `open` and `trust` in a pseudo-terminal |
+| In CI, with a fake Claude Code, on Node 20, 22 and 24 | the test suite, `watch`, `open --print` in PowerShell, state files another program holds open |
+| In CI | `install.ps1`, in Windows PowerShell 5.1 and in PowerShell 7 |
+| Never | a signed-in account, a real answer from Claude, Remote Control, `agents` and `agents open` typed at a keyboard, ssh from Windows to another host, a restart of Windows, Windows 10 and 11, Windows on Arm |
 
 ## Limitations
 
 - It follows Claude Code, whose background sessions are a research preview. Some details come from
   files Claude Code does not document as an interface; [DESIGN.md](DESIGN.md) lists them. If one
   changes, that detail goes missing until this is updated.
-- Windows is not supported. WSL 2 should behave as Linux, but has not been tried.
-- It was developed and used on Linux. macOS is covered only by the test suite in GitHub Actions.
+- It was developed and used on Linux. macOS is covered only by the test suite in GitHub Actions, and
+  Windows as [described above](#windows). WSL 2 should behave as Linux, but has not been tried.
 - It cannot answer a permission prompt, a trust question or a login for you. Attach for that.
 - A session open in a terminal can be listed, read and messaged, but not stopped or attached to.
 - `watch` compares lists; Claude Code offers no event stream to subscribe to.
