@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const host = require('../lib/host');
-const { WORK, tmpHome, write, dirs, trust, fakeExec, hostDeps } = require('./helpers');
+const { WINDOWS, WORK, tmpHome, write, dirs, trust, fakeExec, hostDeps } = require('./helpers');
 
 function setup(t, { bg, config, ...fake } = {}) {
   const home = tmpHome(t);
@@ -99,7 +99,7 @@ test('start: a session with no prompt is reported as waiting idle, and a missing
 test('start: an account that is not signed in is refused with the command that signs in, before claude starts', (t) => {
   const { home, h, calls } = setup(t, { auth: { code: 1, stdout: '{"loggedIn":false,"authMethod":"none"}' } });
   assert.throws(() => host.start(h, { project: 'webapp' }), (e) => e.code === 'claude-login' && /not signed in on the default account. Sign in with: claude auth login$/.test(e.message));
-  assert.throws(() => host.start(h, { project: 'portal' }), (e) => e.message.endsWith(`CLAUDE_CONFIG_DIR=${home}/.claude-work claude auth login`));
+  assert.throws(() => host.start(h, { project: 'portal' }), (e) => e.message.endsWith(WINDOWS ? `$env:CLAUDE_CONFIG_DIR = '${home}\\.claude-work'; claude auth login` : `CLAUDE_CONFIG_DIR=${home}/.claude-work claude auth login`));
   assert.deepStrictEqual(calls, []);
 });
 

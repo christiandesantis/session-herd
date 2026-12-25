@@ -1,17 +1,38 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const WINDOWS = process.platform === 'win32';
+// Tests run as Linux on macOS too, for the parts that differ; paths leave no such choice on Windows.
+const PLATFORM = WINDOWS ? 'win32' : 'linux';
+
+/** The argv that runs `claude` here on an account: `dir` is its config folder, null for the usual one. */
+function localArgv(dir, ...args) {
+  if (WINDOWS) return [process.execPath, require.resolve('../lib/run.js'), dir || '-', ...args];
+  return ['env', ...(dir ? [`CLAUDE_CONFIG_DIR=${dir}`] : ['-u', 'CLAUDE_CONFIG_DIR']), ...args];
+}
+
+/** Where a session of a test listens for messages: a socket in its home, or on Windows a pipe. */
+function socketPath(home) {
+  return WINDOWS ? `\\\\.\\pipe\\${path.basename(home)}` : path.join(home, 's.sock');
+}
+
+/** The key Claude Code leaves next to a session's registry entry, for the other sessions of the same user. */
+function writeKey(root, pid, socket, token) {
+  write(path.join(root, 'sessions', `${pid}.${crypto.createHash('sha256').update(WINDOWS ? socket.toLowerCase() : socket).digest('hex')}.key`), { peerToken: token });
+}
+
 /**
  * A throwaway home folder, removed after the test. Its real path, because a temporary folder
- * is behind a link on macOS.
+ * is behind a link on macOS and can have a short name on Windows.
  * @param {import('node:test').TestContext} t
  */
 function tmpHome(t) {
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'herd-')));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'herd-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   return home;
 }
 
@@ -69,10 +90,10 @@ function fakeExec({ home, agents = {}, bg, logs = '', version = '2.1.358 (Claude
 }
 
 /**
- * Host deps for lib/host.js: a fake home on Linux unless told otherwise, with given live pids.
+ * Host deps for lib/host.js: a fake home, on Linux unless told otherwise or on Windows, with given live pids.
  * Without a `config` the config file in that home counts, which is none unless a test writes it.
  */
-function hostDeps(home, { exec, live = [], platform = 'linux', env = {}, uptime = 1e6, now, config } = {}) {
+function hostDeps(home, { exec, live = [], platform = PLATFORM, env = {}, uptime = 1e6, now, config } = {}) {
   const alive = new Set(live);
   return {
     home,
@@ -113,4 +134,4 @@ function stubSsh(answers = {}) {
   return { ssh, calls };
 }
 
-module.exports = { WORK, HOSTS, tmpHome, write, dirs, trust, fakeExec, hostDeps, cli, stubSsh };
+module.exports = { WINDOWS, localArgv, socketPath, writeKey, WORK, HOSTS, tmpHome, write, dirs, trust, fakeExec, hostDeps, cli, stubSsh };

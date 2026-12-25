@@ -165,7 +165,7 @@ test('a shutdown kill is respawned even when the job state says stopped', (t) =>
 
 test('under systemd each respawn runs in its own scope, so the supervisor outlives the unit', (t) => {
   const home = tmpHome(t);
-  const linux = (env) => host.context(hostDeps(home, { env }));
+  const linux = (env) => host.context(hostDeps(home, { platform: 'linux', env }));
   assert.deepStrictEqual(host.respawnCommand(linux({}), 'aaaa0001'), ['claude', ['respawn', 'aaaa0001']]);
   assert.deepStrictEqual(host.respawnCommand(linux({ INVOCATION_ID: 'x' }), 'aaaa0001'), ['systemd-run', [
     '--user', '--scope', '--collect', '--quiet', '--description=Claude Code background supervisor (agents boot)',

@@ -12,7 +12,7 @@ const net = require('node:net');
 const path = require('node:path');
 const cp = require('node:child_process');
 const json = require('../lib/json');
-const { tmpHome, write, dirs, trust, fakeExec, hostDeps, cli } = require('./helpers');
+const { localArgv, socketPath, writeKey, tmpHome, write, dirs, trust, fakeExec, hostDeps, cli } = require('./helpers');
 
 const SESSION = ['host', 'account', 'id', 'sessionId', 'name', 'kind', 'activity', 'running', 'pid', 'status', 'state', 'waitingFor', 'needs', 'cwd', 'startedAt', 'rc', 'link', 'class', 'heldElsewhere', 'job', 'sleep', 'lastMessage', 'subagents'];
 const JOB = ['state', 'tempo', 'detail', 'needs', 'suggestedReply', 'intent', 'updatedAt', 'result'];
@@ -33,7 +33,8 @@ function machine(t) {
   const cwd = path.join(home, 'code/webapp');
   trust(path.join(home, '.claude.json'), [cwd]);
   const slug = path.join(base, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'));
-  const socket = path.join(home, 's.sock');
+  const socket = socketPath(home);
+  writeKey(base, 21, socket, 'key');
   write(path.join(base, 'sessions/21.json'), { pid: 21, kind: 'bg', jobId: 'aaaa0001', sessionId: 'aaaa0001-full', name: 'payments', cwd, startedAt: 1, bridgeSessionId: 'session_01pay', messagingSocketPath: socket, peerProtocol: 1 });
   write(path.join(base, 'jobs/aaaa0001/state.json'), { state: 'blocked', tempo: 'blocked', detail: 'picking a provider', needs: 'Which provider?', suggestedReply: 'the first', intent: 'add payments', updatedAt: at('19:00'), name: 'payments', sessionId: 'aaaa0001-full' });
   write(path.join(base, 'jobs/aaaa0002/state.json'), { state: 'done', detail: 'all green', updatedAt: at('18:00'), name: 'tests', sessionId: 'aaaa0002-full', output: { result: 'fixed' } });
@@ -129,7 +130,7 @@ test('new, open and trust', async (t) => {
   assert.deepStrictEqual([n.session.id, n.session.name, n.session.cwd, n.session.running], ['abcd1234', 'fresh', cwd, true]);
   const o = await run('open', 'payments');
   keys(o, ['schema', 'ok', 'host', 'session', 'argv']);
-  assert.deepStrictEqual(o.argv, ['env', '-u', 'CLAUDE_CONFIG_DIR', 'claude', 'attach', 'aaaa0001']);
+  assert.deepStrictEqual(o.argv, localArgv(null, 'claude', 'attach', 'aaaa0001'));
   const q = await run('trust');
   assert.deepStrictEqual(q, { schema: 1, ok: true, host: 'laptop', dir: cwd, account: 'default', trusted: true, argv: null });
 });

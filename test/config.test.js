@@ -6,9 +6,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const host = require('../lib/host');
 const fleet = require('../lib/fleet');
-const { tmpHome, write, hostDeps } = require('./helpers');
+const { WINDOWS, tmpHome, write, hostDeps } = require('./helpers');
 
-const HOME = '/home/sam';
+const HOME = path.resolve('/home/sam');
 const check = (raw) => host.checkConfig(raw, HOME);
 
 test('no config file means the defaults: one account, this machine, nothing switched on', (t) => {
@@ -25,16 +25,16 @@ test('a full config is read, with ~ as the home folder', () => {
     autoDoneAfterDays: 30,
   }), {
     remoteControl: true,
-    projectsRoot: '/home/sam/code',
-    accounts: [{ name: 'work', configDir: '/home/sam/.claude-work', folders: ['/home/sam/client', '/srv/client'] }],
+    projectsRoot: path.resolve('/home/sam/code'),
+    accounts: [{ name: 'work', configDir: path.resolve('/home/sam/.claude-work'), folders: [path.resolve('/home/sam/client'), path.resolve('/srv/client')] }],
     hosts: [{ name: 'devbox', ssh: 'sam@devbox.lan', flag: 'd', hostnames: ['DEVBOX-VM'] }, { name: 'hub', ssh: 'hub', flag: null, hostnames: [] }],
     autoDoneAfterDays: 30,
   });
 });
 
 test('the file is AGENTS_CONFIG, else in XDG_CONFIG_HOME, else in ~/.config', (t) => {
-  assert.strictEqual(host.configPath(HOME, {}), '/home/sam/.config/session-herd/config.json');
-  assert.strictEqual(host.configPath(HOME, { XDG_CONFIG_HOME: '/x' }), '/x/session-herd/config.json');
+  assert.strictEqual(host.configPath(HOME, {}, 'linux'), path.join(HOME, '.config/session-herd/config.json'));
+  assert.strictEqual(host.configPath(HOME, { XDG_CONFIG_HOME: '/x' }), path.join('/x/session-herd/config.json'));
   const home = tmpHome(t);
   const file = path.join(home, 'mine.json');
   write(file, { remoteControl: true });
@@ -44,7 +44,7 @@ test('the file is AGENTS_CONFIG, else in XDG_CONFIG_HOME, else in ~/.config', (t
 
 test('a bad config is refused, naming the file and the key', (t) => {
   const home = tmpHome(t);
-  const file = path.join(home, '.config/session-herd/config.json');
+  const file = host.configPath(home, {});
   write(file, { remotecontrol: true });
   assert.throws(() => host.loadConfig(home, {}), (e) => e.code === 'config' && e.message.startsWith(`${file}: `) && /unknown key "remotecontrol"/.test(e.message));
   fs.writeFileSync(file, '{ "hosts": [');
@@ -90,7 +90,7 @@ test('hosts: names, prefixes, letters, this machine by its hostname, and its ssh
   assert.deepStrictEqual(aliases, ['dev.lan']);
 });
 
-test('the remote command finds node without a login shell, and lib/host.js answers there from stdin alone', (t) => {
+test('the remote command finds node without a login shell, and lib/host.js answers there from stdin alone', { skip: WINDOWS && 'another host answers with sh' }, (t) => {
   const cp = require('node:child_process');
   const home = tmpHome(t);
   const b64 = Buffer.from(JSON.stringify({ op: 'nope' })).toString('base64');
@@ -101,7 +101,7 @@ test('the remote command finds node without a login shell, and lib/host.js answe
   assert.deepStrictEqual(JSON.parse(r.stdout.trim()), { ok: false, error: 'unknown operation nope', code: 'usage' }, r.stderr);
 });
 
-test('claude is AGENTS_CLAUDE_BIN, else the first on PATH, else where the installer puts it, else the bare name', (t) => {
+test('claude is AGENTS_CLAUDE_BIN, else the first on PATH, else where the installer puts it, else the bare name', { skip: WINDOWS && 'see windows.test.js' }, (t) => {
   const home = tmpHome(t);
   const bin = (env) => host.context({ home, env, config: {} }).claudeBin;
   const make = (p) => { write(p, ''); fs.chmodSync(p, 0o755); return p; };
