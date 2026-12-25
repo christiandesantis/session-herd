@@ -23,9 +23,17 @@ const write = (f, data) => {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, JSON.stringify(data));
 };
+/** A file in a list, or an empty one: a session that starts or ends right now is half written, locked or gone. */
+const readIfThere = (f) => {
+  try {
+    return [read(f)];
+  } catch {
+    return [];
+  }
+};
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const jobs = () => (fs.existsSync(file('jobs')) ? fs.readdirSync(file('jobs')) : []).map((id) => read(file('jobs', id, 'state.json')));
-const registered = () => (fs.existsSync(file('sessions')) ? fs.readdirSync(file('sessions')).filter((f) => f.endsWith('.json')) : []).map((f) => read(file('sessions', f)));
+const registered = () => (fs.existsSync(file('sessions')) ? fs.readdirSync(file('sessions')).filter((f) => f.endsWith('.json')) : []).flatMap((f) => readIfThere(file('sessions', f)));
 
 function until(what, answer) {
   for (let n = 0; n < 200; n++) {
