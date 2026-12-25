@@ -1,0 +1,14 @@
+{
+  "name": "session-herd",
+  "version": "0.1.0",
+  "description": "The agents command: list, start, read, message, park and wake Claude Code background sessions, with JSON output for other programs.",
+  "license": "MIT",
+  "author": "Christian De Santis",
+  "type": "commonjs",
+  "bin": { "agents": "agents.js" },
+  "files": ["agents.js", "lib", "skills", "DESIGN.md", "CHANGELOG.md"],
+  "engines": { "node": ">=20" },
+  "os": ["linux", "darwin"],
+  "keywords": ["claude-code", "background-sessions", "agents", "cli"],
+  "scripts": { "test": "node --test" }
+}
