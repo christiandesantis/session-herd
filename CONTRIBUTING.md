@@ -9,14 +9,23 @@ stay so.
 
 ```bash
 node agents.js help     # run it from the checkout
-npm test                # the whole suite, about a second
+npm test                # the whole suite, a few seconds
 node --test test/json.test.js
 ```
 
 The tests replace `claude`, `ssh`, `systemctl` and the home folder, so they never touch your own
 sessions. Keep it that way: build on `test/helpers.js`, which makes a temporary home for each
-test. One test reads the installed Claude Code binary, to check that the message format
-`agents send` writes is still the one it parses, and is skipped where there is none.
+test. `test/program-*.test.js` run the program itself against `test/fake-claude.js`. One test reads
+the installed Claude Code binary, to check that the message format `agents send` writes is still the
+one it parses, and is skipped where there is none.
+
+CI runs the suite on Linux, macOS and Windows, and `ci/real-claude.js` against the real Claude Code
+on Windows, with no account. You can run that one yourself, on Linux too; it uses a throwaway home
+folder:
+
+```bash
+node ci/real-claude.js sessions
+```
 
 ## What to keep in mind
 
@@ -27,6 +36,7 @@ test. One test reads the installed Claude Code binary, to check that the message
   never passes a message off as the person's own words. Changes that would do so are not merged.
 - Check a new use of the `claude` command against its current documentation, and raise
   `MIN_CLAUDE` in `lib/host.js` when it needs a newer version.
+- On Windows, never run anything through a shell, and give every program by its full path.
 - Comments say why, not what. Exported functions have a JSDoc block.
 - Never put real transcripts, session ids, host names or account names in a test.
 
