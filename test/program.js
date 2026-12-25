@@ -64,14 +64,24 @@ function installFake(dir) {
   return exe;
 }
 
+function running(pid) {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
+
 /** A home folder with a trusted project, a second account, and the fake on PATH. */
 function machine(t) {
   let home;
   // No session outlives its test, whatever went wrong. Before tmpHome, whose removal has to come after.
   t.after(() => {
-    const inRoots = (sub) => ['.claude', '.claude-work'].map((r) => path.join(home, r, sub)).filter((d) => fs.existsSync(d)).flatMap((d) => fs.readdirSync(d).map((f) => path.join(d, f)));
-    for (const job of inRoots('jobs')) fs.writeFileSync(path.join(job, 'stop'), '');
-    for (let n = 0; n < 100 && inRoots('sessions').length; n++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    const jobs = ['.claude', '.claude-work'].map((r) => path.join(home, r, 'jobs')).filter((d) => fs.existsSync(d)).flatMap((d) => fs.readdirSync(d).map((id) => path.join(d, id)));
+    for (const job of jobs) fs.writeFileSync(path.join(job, 'stop'), '');
+    // Windows removes no folder that a process still runs in.
+    const pids = jobs.map((job) => path.join(job, 'pids')).filter((f) => fs.existsSync(f)).flatMap((f) => fs.readFileSync(f, 'utf8').trim().split('\n').map(Number));
+    for (let n = 0; n < 200 && pids.some(running); n++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   });
   home = tmpHome(t);
   dirs(home, ['.claude', '.claude-work', 'code/my shop*', 'client/portal*']);

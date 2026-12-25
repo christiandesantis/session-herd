@@ -53,6 +53,7 @@ function serve(id) {
     fs.appendFileSync(transcript, `${JSON.stringify({ timestamp: new Date().toISOString(), ...entry })}\n`);
   };
   const token = crypto.randomUUID();
+  fs.appendFileSync(file('jobs', id, 'pids'), `${pid}\n`); // for the test to wait for before it cleans up
   if (job.prompt) say({ type: 'user', permissionMode: 'auto', message: { role: 'user', content: job.prompt } });
   say({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Done with that.' }] } });
   const server = net.createServer((c) => {
