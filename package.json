@@ -1,6 +1,6 @@
 {
   "name": "session-herd",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The agents command: list, start, read, message, park and wake Claude Code background sessions, with JSON output for other programs.",
   "license": "MIT",
   "author": "Christian De Santis",

@@ -3,6 +3,14 @@
 Versions follow semantic versioning. The JSON output has its own number, `schema`: see "JSON
 output" in the README for what may change without raising it.
 
+## 0.2.0
+
+- Windows: every command works but `service install`, which is refused. It is tested in CI only,
+  there also with the real Claude Code but no account; the README says what has never been tried.
+- `install.ps1` installs it from PowerShell.
+- `agents wake` waits until a session has its conversation back before it says whether it is the
+  same one.
+
 ## 0.1.0
 
 First public version.
