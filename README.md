@@ -23,13 +23,13 @@ with your own login, and contains none of it.
 You need Node 20 or later, and Claude Code 2.1.299 or later, signed in. Linux and macOS.
 
 ```bash
-npm install -g github:OWNER/session-herd
+npm install -g github:christiandesantis/session-herd
 ```
 
 or, which also works when npm's global folder belongs to root (it then installs into `~/.local`):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OWNER/session-herd/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/christiandesantis/session-herd/main/install.sh | sh
 ```
 
 Run either again to update. `npm uninstall -g session-herd` removes it; if you installed the

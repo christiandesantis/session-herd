@@ -4,7 +4,7 @@
 #   SESSION_HERD_REF   a tag, branch or commit (default: the main branch)
 set -eu
 
-repo="${SESSION_HERD_REPO:-OWNER/session-herd}"
+repo="${SESSION_HERD_REPO:-christiandesantis/session-herd}"
 ref="${SESSION_HERD_REF:-main}"
 
 fail() {
