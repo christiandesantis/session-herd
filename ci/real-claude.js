@@ -234,9 +234,11 @@ const PARTS = {
     const asked = await json('trust', '--path', other);
     const c = terminal(asked.argv, asked.dir);
     await c.shows('trust this folder');
-    // Its first choice is no.
+    // Its first choice is no. A question takes no key in its first moments, so that nothing typed before it answers it.
+    await wait(2000);
     c.term.write('\x1b[B');
-    await wait(500);
+    await until('the other choice', () => /[>\u276f]\s*Yes/.test(screen()));
+    await wait(1000);
     c.term.write('\r');
     await until('the answer to be kept', async () => (await json('trust', '--path', other)).trusted);
     c.term.kill();
